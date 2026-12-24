@@ -1,23 +1,48 @@
 # Lycan
 
-An AI whiteboard tutor that talks while it draws step by step, with a mock research-defense panel mode.
+A free AI whiteboard tutor that talks while it draws, step by step. You can write on the same board, and it has a mock research-defense panel.
 
-**Open it:** https://therealycan-png.github.io/lycan/ (on Android, use Chrome menu → *Add to Home screen*)
+**Open it:** https://therealycan-png.github.io/lycan/ (Android: Chrome menu → *Add to Home screen*. iPad: Safari Share → *Add to Home Screen*.)
 
-- Ask by typing, photo, or voice (up to 1 min)
-- Pause / mute / Follow, plus follow-up questions on the same board
-- 🎓 Defense mode: upload your paper's PDF and get grilled by a panelist
-- Boards save automatically. Export any board as a PDF
+- Ask by typing, photo or voice (up to 1 minute, voice needs Gemini)
+- Pen, highlighter, eraser, undo and redo. Tap the pen again for colours and thickness
+- Lasso: circle anything, then **Ask about this**. The picture includes your handwriting and the worksheet under it
+- Add a worksheet or photo to the board with the picture button, then write on it
+- With a stylus, your finger and palm only move the board. Change this in Settings
+- Defense mode: upload your paper as a PDF and answer a practice panel
+- Replay a lesson, read it in the side panel, or export the board as a PDF
 
-Runs on a free Gemini API key from https://aistudio.google.com/apikey (stored only on your device).
+## Saving
 
-## Google Drive setup (one time, free)
+Boards save on your device by themselves, also offline. Clearing Chrome's site data for this page deletes them, so set up the Google Drive copy below if they matter.
+
+## AI keys
+
+Lycan needs a free Gemini API key from https://aistudio.google.com/apikey. Optional backups: Groq, OpenRouter, Cerebras. On OpenRouter, Lycan only picks models marked free.
+
+**No key is in this repository.** Each person pastes their own key in Settings. It stays in that browser and is sent only to that AI provider. Anyone who can unlock your device and open the app could read it, so use free keys with no billing attached, and never paste a key in a chat or an issue.
+
+## Google Drive copy (optional, free)
 
 1. Go to https://console.cloud.google.com/ → create a project named **Lycan**.
 2. **APIs & Services → Library** → search **Google Drive API** → **Enable**.
 3. **APIs & Services → OAuth consent screen** → External → app name *Lycan*, your email → Save. Under **Audience/Test users**, add your Gmail.
 4. **APIs & Services → Credentials → Create credentials → OAuth client ID** → type **Web application** →
    *Authorized JavaScript origins*: `https://therealycan-png.github.io` → Create.
-5. Copy the **Client ID** (ends in `.apps.googleusercontent.com`), paste it in Lycan ⚙ → **Connect Google Drive**.
+5. Copy the **Client ID** (ends in `.apps.googleusercontent.com`), paste it in Lycan's Settings → **Connect Google Drive**.
 
-Boards save to a **Lycan Whiteboards** folder in your Drive, one subfolder per board. Delete them from 🗂 in the app.
+Boards go to a **Lycan Whiteboards** folder, one subfolder per board. Google asks you to sign in again about every hour. Deleting a board in Lycan moves its Drive copy to the Drive trash.
+
+## For developers
+
+Static site, no build step. `js/main.js` joins the parts: `ai.js` (providers, retries, streaming), `lesson.js` (reads the answer as it arrives), `board.js` and `ink.js` (drawing), `snapshot.js` (pictures), `store.js` and `drive.js` (saving).
+
+```bash
+npm test
+```
+
+```bash
+npm run test:browser
+```
+
+The browser tests need Playwright and use simulated AI providers, so they cost nothing.
