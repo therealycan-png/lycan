@@ -29,7 +29,7 @@ export function drawOp(ctx, o, p, th) {
   ctx.strokeStyle = ctx.fillStyle = colour(o.c, th); ctx.lineWidth = o.w || 3; ctx.lineCap = ctx.lineJoin = 'round';
   switch (o.t) {
     case 'text': {
-      const s = o.size || 28, l = lines(o); ctx.font = `${o.bold ? 700 : 500} ${s}px Caveat, cursive`; ctx.textBaseline = 'top'; let n = Math.floor((o.text || '').length * p), y = o.y;
+      const s = o.size || 28, l = lines(o); ctx.font = `${o.bold ? 700 : 500} ${s}px Caveat, system-ui, sans-serif`; ctx.textBaseline = 'top'; let n = Math.floor((o.text || '').length * p), y = o.y;
       for (const t of l) { if (n <= 0) break; ctx.fillText(t.slice(0, n), o.x, y); n -= t.length + 1; y += s * 1.05; }
       if (o.ul && p >= 1) { const w = Math.max(...l.map(t => ctx.measureText(t).width)), u = o.y + s * 1.05 * l.length + 1; ctx.beginPath(); ctx.moveTo(o.x, u); ctx.lineTo(o.x + w, u); ctx.stroke(); } break;
     }

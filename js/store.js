@@ -7,11 +7,11 @@ export const putBoard = b => tx('readwrite', s => s.put(b));
 export const getBoard = id => tx('readonly', s => s.get(id));
 export const deleteBoard = id => tx('readwrite', s => s.delete(id));
 export async function listBoards() {
-  const d = await open(); return new Promise((res, rej) => { const out = [], q = d.transaction('boards').objectStore('boards').openCursor(); q.onerror = () => rej(q.error); q.onsuccess = () => { const c = q.result; if (!c) return res(out.sort((a, b) => b.created - a.created)); const { id, title, created, updated, defense, folderId, dirty } = c.value; out.push({ id, title, created, updated, defense, folderId, dirty }); c.continue(); }; });
+  const d = await open(); return new Promise((res, rej) => { const out = [], q = d.transaction('boards').objectStore('boards').openCursor(); q.onerror = () => rej(q.error); q.onsuccess = () => { const c = q.result; if (!c) return res(out.sort((a, b) => b.created - a.created)); const { id, title, created, updated, defense, tutor, folderId, dirty } = c.value; out.push({ id, title, created, updated, defense, tutor: !!tutor, folderId, dirty }); c.continue(); }; });
 }
 /** Any board, from any version of Lycan -> the current shape. Only adds what is missing. */
 export function upgrade(b) {
-  b.ops = (b.ops || []).filter(o => o && o.t && (o.t !== 'path' || o.pts?.length)); b.strokes ||= []; b.images ||= []; b.history ||= []; b.created ||= Date.now(); b.updated ||= b.created; b.title ||= 'Board';
+  b.ops = (b.ops || []).filter(o => o && o.t && (o.t !== 'path' || o.pts?.length)); b.strokes ||= []; b.images ||= []; b.history ||= []; b.created ||= Date.now(); b.updated ||= b.created; b.title ||= 'Board'; if (b.tutor) b.tutor.notes ||= [];
   b.steps = b.steps?.length ? b.steps : b.ops.length ? [{ say: '', ops: b.ops.slice() }] : []; return b;
 }
 /** Bring in boards that the first version kept in localStorage. The originals stay where they are. */

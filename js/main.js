@@ -2,6 +2,8 @@ import * as AI from './ai.js';
 import { LessonStream, cleanStep } from './lesson.js';
 import { W, THEMES, colour, opBox, imageBox, boardBox, drawOp, drawStroke, drawBoard, loadImages, forgetImages, renderArea } from './board.js';
 import { History, addPoint, eraseAt, strokeBox, overlaps } from './ink.js';
+import { pickNotes, renderMarkdown, cleanNote } from './notes.js';
+import { tutorPrompt, TUTOR_CHECK, cleanExtra, applyTurn } from './tutor.js';
 import * as Store from './store.js';
 import * as Drive from './drive.js';
 import { encodePicture, toBase64, toWav } from './snapshot.js';
@@ -43,7 +45,8 @@ function clampCam() {
 function resize() {
   const r = wrap.getBoundingClientRect(); if (!r.width || !r.height) return; rect = r; vw = r.width; vh = r.height; dpr = Math.min(2, devicePixelRatio || 1);
   for (const c of [base, live]) { const w = Math.round(vw * dpr), h = Math.round(vh * dpr); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } c.style.width = vw + 'px'; c.style.height = vh + 'px'; }
-  fit = Math.min(vw / W, clamp(vh / 620, 1, 1.6)); clampCam(); paint(true); placeAsk();
+  fit = Math.min(vw / W, clamp(vh / 620, 1, 1.6)); clampCam(); if (stick) { const o = board?.ops.filter(o => !o.ask).at(-1); if (o) { cam.y = 1e9; clampCam(); cam.y = Math.max(Math.min(0, extent().y0) - TOP / S(), opBox(o).y1 + 24 / S() - vh / S()); } } stick = false; // show the drawing, not the question that the card repeats
+  paint(true); placeAsk();
 }
 let rsT; new ResizeObserver(() => { clearTimeout(rsT); rsT = setTimeout(resize, 60); }).observe(wrap);
 /** Ask for a repaint on the next frame; `all` also redraws the settled layer. */
@@ -62,9 +65,9 @@ function frame() {
 function stamp(fn) { ext = null; if (!baseDirty) { place(bctx); fn(bctx); } }
 function userMoved() { follow = false; $('#follow').hidden = !P.on; }
 $('#follow').onclick = () => { follow = true; $('#follow').hidden = true; };
-function keepInView(b, ease = 1) {
+function keepInView(b, ease = 1, extra = .25) {
   const s = S(), low = cam.y + (vh - (document.body.classList.contains('capped') ? 130 : 48)) / s, top = cam.y + TOP / s; let to = cam.y;
-  if (b.y1 > low) to = Math.min(b.y0 - TOP / s, cam.y + b.y1 - low + vh * .25 / s); else if (b.y0 < top) to = b.y0 - TOP / s - 16;
+  if (b.y1 > low) to = Math.min(b.y0 - TOP / s, cam.y + b.y1 - low + vh * extra / s); else if (b.y0 < top) to = b.y0 - TOP / s - 16;
   let tx = cam.x; const left = toBoard(0, 0)[0], right = toBoard(vw, 0)[0]; if (b.x1 > right) tx += b.x1 - right + 16; if (b.x0 < left || b.x1 - b.x0 > right - left) tx = cam.x + b.x0 - left - 16;
   const dy = to - cam.y, dx = cam.z > 1.02 ? tx - cam.x : 0; if (Math.abs(dy) > .5 || Math.abs(dx) > .5) { cam.y += dy * ease; cam.x += dx * ease; paint(true); return true; } return false;
 }
@@ -180,11 +183,11 @@ async function speak(text, id) {
 
 // ================= Playback =================
 const waitPause = async id => { while (P.paused && id === P.id) await wait(80); };
-const opMs = o => o.t === 'text' ? Math.min(2200, 120 + o.text.length * 35) : o.t === 'path' ? 900 : 600;
+const opMs = o => o.ask ? 0 : o.t === 'text' ? Math.min(2200, 120 + o.text.length * 35) : o.t === 'path' ? 900 : 600;
 async function animOps(ops, step, id) {
   for (const op of ops) {
     if (id !== P.id) return; const D = opMs(op); let el = 0, last = performance.now(); P.cur = { op, p: 0 };
-    while (el < D) { await new Promise(requestAnimationFrame); if (id !== P.id) return; const now = performance.now(); if (!P.paused) el += Math.min(100, now - last); last = now; P.cur.p = Math.min(1, el / D); if (follow && !act) keepInView(opBox(op), .18); paint(); }
+    while (el < D) { await new Promise(requestAnimationFrame); if (id !== P.id) return; const now = performance.now(); if (!P.paused) el += Math.min(100, now - last); last = now; P.cur.p = Math.min(1, el / D); if (follow && !act && !op.ask) keepInView(opBox(op), .18); paint(); }
     P.cur = null; P.rest.shift(); board.ops.push(op); step?.ops.push(op); stamp(c => drawOp(c, op, 1, theme)); paint();
   }
 }
@@ -202,7 +205,7 @@ function endPlay(msg) {
   P.on = false; P.cur = null; P.paused = false; const re = P.replay; P.replay = null; if (re) { board.ops = re; ext = null; paint(true); }
   caption(''); $('#follow').hidden = true; markLog(-1); paint(); if (!re) touch(true); syncUI(); if (msg !== null) setStatus(msg || doneText());
 }
-const doneText = () => 'Done' + (note.length ? '. ' + note.join('. ') : '');
+const doneText = () => (board?.tutor?.ask ? 'Your turn' : 'Done') + (note.length ? '. ' + note.join('. ') : '');
 function stopPlay(msg) { P.id++; P.queue = []; P.rest = []; P.open = false; if (TTS) speechSynthesis.cancel(); if (P.on) endPlay(msg); }
 /** Put the rest of the explanation on the board at once. */
 function finishNow() { const w = whole(board), q = P.replay ? [] : P.queue; P.id++; P.queue = []; P.rest = []; P.open = false; if (TTS) speechSynthesis.cancel(); if (!P.replay) { board.ops = w.ops; board.steps = w.steps; if (q.length) drawLog(); } P.cur = null; ext = null; paint(true); endPlay(null); }
@@ -215,9 +218,31 @@ $('#bPause').onclick = () => { P.paused = !P.paused; syncUI(); };
 $('#bMute').onclick = () => { muted = !muted; LS.set('muted', muted); if (muted && TTS) speechSynthesis.cancel(); syncUI(); };
 
 // ================= Explanation panel =================
-function logStep(s) { $('#log .hint')?.remove(); const add = (cls, t) => { const p = document.createElement('p'); p.className = cls; p.textContent = t; $('#log').append(p); return p; }; $$('#log .now').forEach(p => p.classList.remove('now')); if (s.q) add('q', s.q); const p = s.say ? add('now', s.say) : null; s._el = undefined; if (p) p.dataset.i = board.steps.length - 1; $('#log').scrollTop = 1e9; }
+function logStep(s) { $('#log .hint')?.remove(); const add = (cls, t) => { const p = document.createElement('p'); p.className = cls; p.textContent = t; $('#log').append(p); return p; }; $$('#log .now').forEach(p => p.classList.remove('now')); if (s.q) add('q', s.q); const p = s.say ? add('now', s.say) : null; if (p) p.dataset.i = board.steps.length - 1; $('#log').scrollTop = 1e9; }
 function markLog(i) { $$('#log p').forEach(p => { const on = p.dataset.i === String(i); p.classList.toggle('now', on); if (on) p.scrollIntoView({ block: 'nearest' }); }); }
-function drawLog() { $('#log').innerHTML = ''; board.steps.forEach((s, i) => { const t = s.ops?.find(o => /^(Q|You): /.test(o.text || ''))?.text; const q = s.q || (!s.say && t); if (q) $('#log').insertAdjacentHTML('beforeend', `<p class="q">${esc(q.replace(/^(Q|You): /, ''))}</p>`); if (s.say) $('#log').insertAdjacentHTML('beforeend', `<p data-i="${i}">${esc(s.say)}</p>`); }); if (!$('#log').children.length) $('#log').innerHTML = '<p class="hint">What Lycan says is written here, so you can read it beside your work.</p>'; }
+function drawLog() { $('#log').innerHTML = ''; board.steps.forEach((s, i) => { const t = s.ops?.find(o => /^(Q|You): /.test(o.text || ''))?.text; const q = s.q || (!s.say && t); if (q) $('#log').insertAdjacentHTML('beforeend', `<p class="q">${esc(q.replace(/^(Q|You): /, ''))}</p>`); if (s.say) $('#log').insertAdjacentHTML('beforeend', `<p data-i="${i}">${esc(s.say)}</p>`); }); if (!$('#log').children.length) $('#log').innerHTML = '<p class="hint">What Lycan says is written here, so you can read it beside your work.</p>'; showTab('log'); }
+function showTab(t) { const n = board?.tutor?.notes || []; $('#tabs').hidden = !n.length; $('#ptitle').hidden = !!n.length; if (!n.length) t = 'log'; $$('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === t)); $('#log').hidden = $('#plan').hidden = t !== 'log'; if (t === 'log') drawPlan(); const v = $('#notes'); v.hidden = t !== 'notes'; if (t === 'notes' && v.dataset.for !== board.id) { v.dataset.for = board.id; v.innerHTML = n.map(x => `<h3>${esc(x.name)}</h3>` + renderMarkdown(x.text.slice(0, 200000), 'Teach me')).join(''); v.scrollTop = 0; } }
+$('#tabs').onclick = e => { const t = e.target.closest('button')?.dataset.tab; if (t) showTab(t); };
+$('#notes').onclick = e => { const h = e.target.closest('[data-teach]')?.dataset.teach; if (h) tutorSay(`Teach me this part of my notes now: "${h}"`, h); };
+function drawPlan() { const t = board?.tutor, el = $('#plan'); el.hidden = !t?.plan?.length || $('#log').hidden; if (el.hidden) return; el.innerHTML = `<div class="day">${t.plan.filter(p => p.s === 'done').length} of ${t.plan.length} topics done${t.total ? `, ${t.right || 0} of ${t.total} answers right` : ''}</div>` + t.plan.map((p, i) => `<button data-i="${i}" class="${p.s}"${p.s === 'now' ? ' aria-current="step"' : ''}><i></i><span>${esc(p.t)}</span><small>${{ done: 'done', now: 'now', todo: '' }[p.s]}</small></button>`).join(''); }
+$('#plan').onclick = e => { const p = board.tutor?.plan?.[e.target.closest('button')?.dataset.i]; if (p) tutorSay(`Teach me this topic now: "${p.t}"`, p.t); };
+/** Send a tutor button's message, unless an answer is on its way. */
+function tutorSay(text, label) { if (busy()) return setStatus('Let Lycan finish first, or tap Stop.'); if (innerWidth <= 820) setPanel(false); ask(text, { label }); }
+
+// ================= The tutor's question =================
+const QUICK = [['Hint', 'Give me a hint, but not the answer.'], ['Explain another way', 'I don\'t get it yet. Explain it another way with a different drawing.'], ['Skip topic', 'Skip this topic and go on to the next one.']];
+let turnKey = '', stick = false;
+function renderTurn() {
+  const t = board?.tutor, el = $('#turn'), show = !!t && !busy(), badge = $('#defbadge'); document.body.classList.toggle('tutoring', !!t); badge.hidden = !board?.defense && !t; const done = t?.plan?.filter(p => p.s === 'done').length || 0; badge.textContent = t ? 'Tutor' + (t.plan?.length ? ` ${done}/${t.plan.length}` : '') : 'Defense'; badge.classList.toggle('tut', !!t);
+  if (el.hidden === show) stick = show; el.hidden = !show; if (!show) return; const k = board.id + JSON.stringify([t.ask, t.verdict, t.plan, board.history.length > 0]); if (k === turnKey) return; turnKey = k; drawPlan();
+  const v = { right: 'Right', partly: 'Partly right', wrong: 'Not yet' }[t.verdict], fresh = !board.history.length;
+  $('#turnQ').innerHTML = (v ? `<b class="${t.verdict}">${v}</b> ` : '') + esc(t.ask?.q || (fresh ? 'Ready when you are.' : 'Ready to go on?'));
+  $('#choices').innerHTML = (t.ask?.choices || []).map((c, i) => `<button data-c="${i}"><b>${'ABCD'[i]}</b><span>${esc(c)}</span></button>`).join('');
+  $('#quick').innerHTML = fresh ? '<button data-go="1" class="main">Start</button>' : (t.ask ? '' : '<button data-go="1" class="main">Continue</button>') + QUICK.slice(t.ask ? 0 : 1).map((q, i) => `<button data-q="${i + (t.ask ? 0 : 1)}">${q[0]}</button>`).join(''); el.scrollTop = 0;
+}
+$('#turn').onclick = e => { const b = e.target.closest('button'), t = board.tutor; if (!b || !t) return; buzz(); if (b.dataset.c) { const c = t.ask.choices[b.dataset.c], l = 'ABCD'[b.dataset.c]; tutorSay(`My answer: ${l}. ${c}`, `${l}. ${c}`); } else if (b.dataset.go) board.history.length ? tutorSay('Continue the lesson.', 'Continue') : startLesson(); else tutorSay(QUICK[b.dataset.q][1], QUICK[b.dataset.q][0]); };
+const startLesson = () => { const t = board.tutor; ask(`Start tutoring me${t.goal ? ' on: ' + t.goal : ' on my notes'}. Make the plan, then teach the first small idea and ask me your first question.`, { label: t.goal || 'My notes' }); };
+
 function setPanel(on) { document.body.classList.toggle('open-panel', on); $('#bPanel').setAttribute('aria-expanded', on); LS.set('panel_open', on); if (on) caption(''); }
 $('#bPanel').onclick = () => setPanel(!document.body.classList.contains('open-panel')); $('#bPanelX').onclick = () => setPanel(false);
 
@@ -248,7 +273,7 @@ const inTime = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m <
 function diag(l) { if (l.sent !== false && l.kind !== 'offline') track('req', l.id); if (l.tokens) track('tok', l.tokens); const { id, model, attempt, kind, status, kb, img, ttft, ms, body } = l; LS.set('diag', [...LS.get('diag', []), { t: Date.now(), id, model, attempt, kind, status, kb, img, ttft, ms, body }].slice(-40)); }
 function updUsage() {
   const { u, d, t } = usage(), cap = +LS.get('cap', 0) || learned(), g = t.by.gemini || 0, chip = $('#uChip'), first = ready()[0]; let cls = '';
-  if (first && first !== 'gemini' && key('gemini')) { chip.textContent = 'Using ' + PROV[first].label; cls = 'low'; } else if (!first && Object.keys(PROV).some(key)) { chip.textContent = 'Limit reached'; cls = 'out'; } else if (cap) { const left = Math.max(0, cap - g); chip.textContent = `${left} left today`; cls = left / cap > .4 ? '' : left / cap > .15 ? 'low' : 'out'; } else chip.textContent = `${t.req} used today`;
+  if (first && first !== 'gemini' && key('gemini')) { chip.textContent = 'Using ' + PROV[first].label; cls = 'low'; } else if (!first && Object.keys(PROV).some(key)) { chip.textContent = 'Limit reached'; cls = 'out'; } else if (cap) { const left = Math.max(0, cap - g); chip.textContent = `${left} left today`; cls = left / cap > .4 ? '' : left / cap > .15 ? 'low' : 'out'; } else chip.textContent = `${t.req} used today`; if (innerWidth <= 480) chip.textContent = chip.textContent.replace(' today', '');
   chip.className = 'chip ' + cls; if (!$('#sUse').classList.contains('open')) return;
   const lc = learned(), per = t.lessons ? t.req / t.lessons : 0;
   $('#uBody').innerHTML = `<div class="big">${t.req}</div><small class="hint">AI requests today for ${t.lessons} answer${t.lessons === 1 ? '' : 's'}. Gemini's day resets in ${inTime(AI.nextPacificMidnight() - Date.now())}.</small>${cap ? `<div class="meter"><i style="width:${Math.min(100, g / cap * 100)}%"></i></div><small class="hint">${g} of about ${cap} Gemini requests used${per ? `, enough for roughly ${Math.floor(Math.max(0, cap - g) / per)} more answers` : ''}.${lc ? ' Lycan learned this limit when Google stopped it.' : ''}</small>` : '<small class="hint">Google does not tell apps how much is left. Lycan learns your limit the first time you reach it.</small>'}
@@ -308,15 +333,15 @@ function callAI({ sys, contentsFor, needs, signal, force, label, accept, onStep 
   }).finally(() => clearInterval(tick)).then(r => { if (r.errors.length && r.provider.id !== 'gemini') { const m = r.errors.find(e => e.provider === 'Gemini'); if (m) note.push(`${m.message} ${r.provider.label} answered instead`); } if (r.provider.id !== 'gemini' || cool('gemini')) lastProv = r.provider.label; return r.value; });
 }
 let note = [], lastProv = '';
-const lessonOf = (ls, r) => { let steps = ls.steps, title = ls.title; if (!steps.length) { const j = ls.json(); if (Array.isArray(j?.steps)) { steps = j.steps.filter(s => s && typeof s === 'object'); title = j.title; } } return steps.some(s => { const c = cleanStep(s, 0); return c.ops.length || c.say; }) ? { title: String(title || ''), steps, cut: r.truncated } : null; };
+const lessonOf = (ls, r) => { let steps = ls.steps, title = ls.title; if (!steps.length) { const j = ls.json(); if (Array.isArray(j?.steps)) { steps = j.steps.filter(s => s && typeof s === 'object'); title = j.title; } } return steps.some(s => { const c = cleanStep(s, 0); return c.ops.length || c.say; }) ? { title: String(title || ''), steps, cut: r.truncated, extra: r.truncated ? null : cleanExtra(ls.json()) } : null; };
 
 async function verify(sys, parts, draft, o) {
   const rounds = +LS.get('checks', 1); let cur = draft;
   for (let i = 1; i <= rounds; i++) {
-    let res; try { res = await callAI({ ...o, sys: CHECK + '\n\nThe tutor rules the lesson must follow:\n' + sys.slice(0, 3500), contentsFor: () => [{ role: 'user', parts: [...parts.filter(p => p.inline_data), { text: 'STUDENT REQUEST:\n' + parts.map(p => p.text || '').join(' ') + '\n\nDRAFT LESSON:\n' + JSON.stringify({ title: cur.title, steps: cur.steps }) }] }], label: rounds > 1 ? `Double-checking, round ${i}` : 'Double-checking', accept: ls => { const j = ls.json(); return j && typeof j.ok === 'boolean' ? j : null; } }); }
+    let res; try { res = await callAI({ ...o, sys: CHECK + (o.tutor ? TUTOR_CHECK : '') + '\n\nThe tutor rules the lesson must follow:\n' + sys.slice(0, 7000), contentsFor: () => [{ role: 'user', parts: [...parts.filter(p => p.inline_data), { text: (o.context || '') + 'STUDENT REQUEST:\n' + parts.map(p => p.text || '').join(' ') + '\n\nDRAFT LESSON:\n' + JSON.stringify({ title: cur.title, steps: cur.steps, ...cur.extra }) }] }], label: rounds > 1 ? `Double-checking, round ${i}` : 'Double-checking', accept: ls => { const j = ls.json(); return j && typeof j.ok === 'boolean' ? j : null; } }); }
     catch (e) { if (e.kind === 'cancelled') throw e; note.push('This answer could not be double-checked'); break; }
     const st = res.lesson?.steps?.filter?.(s => s && typeof s === 'object'); if (res.ok || !st?.length) { if (i === 1 || !res.ok) note.push(res.ok ? 'Checked' : 'The check found a problem but sent no fix, so verify this answer yourself'); break; }
-    const n = res.issues?.length || 1; cur = { title: res.lesson.title || cur.title, steps: st }; note = note.filter(x => !/^Fixed/.test(x)); note.push(`Fixed ${n} mistake${n > 1 ? 's' : ''} while checking`);
+    const n = res.issues?.length || 1; cur = { title: res.lesson.title || cur.title, steps: st, extra: { ...cur.extra, ...cleanExtra(res.lesson) } }; note = note.filter(x => !/^Fixed/.test(x)); note.push(`Fixed ${n} mistake${n > 1 ? 's' : ''} while checking`);
   }
   return cur;
 }
@@ -339,7 +364,7 @@ $('#fPdf').onchange = async e => {
 const paperPart = (id, first) => { const p = paper; if (!p) return []; const pdfOK = PROV[id].kind === 'gemini' && p.data && p.data.length < 18.2e6; if (pdfOK && (first || !readable(p))) return [{ inline_data: { mime_type: 'application/pdf', data: p.data } }]; return [{ text: `[STUDENT PAPER TEXT: ${p.name}]\n${(p.text || '').slice(0, PROV[id].paper || 200000)}\n[END OF PAPER]` }]; };
 
 // ================= Asking =================
-const measure = (t, size, bold) => { lctx.save(); lctx.font = `${bold ? 700 : 500} ${size}px Caveat, cursive`; const w = lctx.measureText(t).width; lctx.restore(); return w; };
+const measure = (t, size, bold) => { lctx.save(); lctx.font = `${bold ? 700 : 500} ${size}px Caveat, system-ui, sans-serif`; const w = lctx.measureText(t).width; lctx.restore(); return w; };
 function wrapText(t, size, max, rows, bold) { const out = ['']; for (const w of t.split(/\s+/)) { const c = out.at(-1), n = c ? c + ' ' + w : w; if (measure(n, size, bold) <= max) out[out.length - 1] = n; else if (out.length === rows) { out[rows - 1] += '…'; break; } else out.push(w); } return out.join('\n'); }
 /** Keep text on the board and readable: shrink a little, then wrap and move what is below it down. `moved` lasts for one answer. */
 function fitOps(ops, moved = []) {
@@ -363,7 +388,7 @@ async function ask(text, { audio, force, retry, label: named } = {}) {
   const box = $('#q').value; if (!retry) { $('#q').value = ''; growQ(); }
   const begin = () => {
     if (started) return; started = true; const has = hasContent(b), e = extent(), label = named || text || (audio ? 'Voice question' : pic?.kind === 'photo' ? 'Photo question' : 'About my drawing'), step = { say: '', q: label, ops: [] }; base0 = 24;
-    if (has) { let y = e.y1 + 48; if (!b.defense) step.ops.push({ t: 'line', x1: 30, y1: y - 24, x2: 690, y2: y - 24, c: 'rule', w: 2 }); const t = wrapText((b.defense ? 'You: ' : 'Q: ') + label, 22, 660, 3); step.ops.push({ t: 'text', x: 30, y, text: t, size: 22, c: 'blue' }); base0 = y + t.split('\n').length * 23.1 + 20; }
+    if (has) { let y = e.y1 + 48; if (!b.defense && !b.tutor) step.ops.push({ t: 'line', x1: 30, y1: y - 24, x2: 690, y2: y - 24, c: 'rule', w: 2 }); const t = wrapText((b.defense || b.tutor ? 'You: ' : 'Q: ') + label, 22, 660, 3); step.ops.push({ t: 'text', x: 30, y, text: t, size: 22, c: 'blue' }); base0 = y + t.split('\n').length * 23.1 + 20; }
     follow = true; $('#empty').hidden = true; P.open = true; P.queue.push(step); setStatus('Explaining'); play();
   };
   const emit = s => { begin(); const c = cleanStep(s, base0); fitOps(c.ops, moved); if (c.say || c.ops.length) P.queue.push(c); };
@@ -374,12 +399,15 @@ async function ask(text, { audio, force, retry, label: named } = {}) {
     if (pic?.kind === 'view') parts.push({ text: '(The picture shows the part of the board I am looking at, with my own handwriting and any worksheet under it. Read both.)' }); if (pic?.kind === 'area') parts.push({ text: '(The picture is the area of the board I circled. Read both my handwriting and what is under it.)' });
     if (audio) parts.push({ text: '(The audio is my spoken question or answer. Respond to what I said.)' });
     parts.push({ text: text || (audio ? '' : pic?.kind === 'photo' ? 'Explain this.' : 'Look at what I wrote and help me with it.') }); const msg = parts.filter(p => p.text !== '');
-    if (b.defense && b.paper && paper && b.paper !== paper.name) note.push(`Using ${paper.name}, not ${b.paper}`); const first = !b.history.length, past = trimHistory(b.history), sys = SYS + (b.defense ? defSys() : ''), check = LS.get('verify', true) && !b.defense;
-    const contentsFor = id => [...past, { role: 'user', parts: [...(b.defense ? paperPart(id, first) : []), ...(first ? [] : [{ text: '(Your new y coordinates start at 0 and are placed below what is already on the board.)' }]), ...msg] }];
-    const o = { signal: ctl.signal, force, needs: { image: !!pic, audio: !!audio, scan: b.defense && !readable(paper), dims: pic ? `${pic.w}x${pic.h} ${pic.kb}KB` : undefined } };
+    if (b.defense && b.paper && paper && b.paper !== paper.name) note.push(`Using ${paper.name}, not ${b.paper}`); const first = !b.history.length, past = trimHistory(b.history), T = b.tutor, sys = SYS + (b.defense ? defSys() : T ? tutorPrompt(T) : ''), check = LS.get('verify', true) && !b.defense;
+    // Notes go first and stay the same from turn to turn, which lets Gemini reuse them. Smaller backups get the closest sections.
+    const near = T && [T.plan?.find(p => p.s === 'now')?.t, T.ask?.q, text, T.goal].join(' '), notesFor = max => T?.notes.length ? pickNotes(T.notes, max, near) : '';
+    const lead = id => { const n = notesFor(PROV[id].paper || 250000); return n ? [{ role: 'user', parts: [{ text: `[MY NOTES]\n${n}\n[END OF MY NOTES]` }] }, { role: 'model', parts: [{ text: 'I have read the notes.' }] }] : []; };
+    const contentsFor = id => [...lead(id), ...past, { role: 'user', parts: [...(b.defense ? paperPart(id, first) : []), ...(first ? [] : [{ text: '(Your new y coordinates start at 0 and are placed below what is already on the board.)' }]), ...msg] }];
+    const o = { signal: ctl.signal, force, tutor: !!T, context: T ? (T.notes.length ? `STUDENT NOTES:\n${notesFor(18000)}\n\n` : '') + (T.ask ? `QUESTION THE STUDENT WAS ANSWERING:\n${JSON.stringify(T.ask)}\n\n` : '') : '', needs: { image: !!pic, audio: !!audio, scan: b.defense && !readable(paper), dims: pic ? `${pic.w}x${pic.h} ${pic.kb}KB` : undefined } };
     let got = 0; lesson = await callAI({ ...o, sys, contentsFor, label: 'Thinking', onStep: check ? null : (s, ls) => { got++; (lesson ||= { steps: [] }).steps.push(s); lesson.title = ls.title; emit(s); }, accept: lessonOf }); here();
     if (check) { const cut = lesson.cut; lesson = { ...(await verify(sys, msg, lesson, o)), cut }; here(); }
-    lesson.steps.slice(got).forEach(emit); done();
+    lesson.steps.slice(got).forEach(emit); if (T) yourTurn(lesson.extra?.ask); done();
     if (lesson.cut) showNotice({ message: 'The answer was cut off before the end.' }, () => ask('Continue exactly from where you stopped.', { label: 'Continue' }), 'Continue');
   } catch (e) {
     if (board !== b) { if (started && lesson?.steps.length) done(); return; } // the board was switched or closed
@@ -387,8 +415,14 @@ async function ask(text, { audio, force, retry, label: named } = {}) {
     else if (started) { if (lesson?.steps.length) done(); }
     else { if (!retry && !$('#q').value) { $('#q').value = box; growQ(); } if (pic && pic.kind !== 'view') attach = pic; if (e.kind === 'cancelled') setStatus('Stopped'); else { showNotice(e, () => ask(text, { audio, force: true, retry: mine })); setStatus('No answer yet. Your question is still here.'); if (!e.kind) console.error(e); } }
   } finally { if (job?.ctl === ctl) { job = null; P.open = false; } syncUI(); showAttach(); }
+  /** Write the tutor's question under the drawing, so it is also in replays and PDFs. */
+  function yourTurn(a) {
+    if (!a) return; begin(); const y = Math.max(base0, ...whole(b).ops.map(o => opBox(o).y1)) + 28, q = wrapText('Your turn: ' + a.q, 28, 650, 6), ops = [{ t: 'text', x: 40, y, text: q, size: 28, c: 'yellow', ask: 1 }]; let at = y + q.split('\n').length * 29.4 + 12;
+    a.choices.forEach((c, i) => { const t = wrapText(`${'ABCD'[i]}. ${c}`, 24, 630, 4); ops.push({ t: 'text', x: 60, y: at, text: t, size: 24, ask: 1 }); at += t.split('\n').length * 25.2 + 8; }); P.queue.push({ say: a.q, ops });
+  }
   function done() {
-    b.history.push({ role: 'user', parts: [{ text: (pic ? '[picture attached] ' : '') + (audio ? '[voice answer] ' : '') + (text || 'Help me with this.') }] }, { role: 'model', parts: [{ text: JSON.stringify({ title: lesson.title, steps: lesson.steps }) }] });
+    if (b.tutor) applyTurn(b.tutor, lesson.extra);
+    b.history.push({ role: 'user', parts: [{ text: (pic ? '[picture attached] ' : '') + (audio ? '[voice answer] ' : '') + (text || 'Help me with this.') }] }, { role: 'model', parts: [{ text: JSON.stringify({ title: lesson.title, steps: lesson.steps, ...(b.tutor && lesson.extra ? { verdict: lesson.extra.verdict, ask: lesson.extra.ask } : {}) }) }] });
     if (!b.title || b.title === 'New board') b.title = lesson.title || text.slice(0, 60) || 'Board'; if (lastProv) note.push('Answered by ' + lastProv); note = [...new Set(note)].filter((n, i, a) => !(/^Answered by/.test(n) && a.some(x => /answered instead/.test(x)))); if (retry && $('#q').value.trim() === text) { $('#q').value = ''; growQ(); }
     track('lesson'); if (board !== b) { b.updated = Date.now(); b.dirty = true; if (!deleted.has(b.id)) Store.putBoard({ ...b }).then(() => syncDrive(b)).catch(() => {}); return; }
     attach = null; if (pic?.kind !== 'photo') inkDirty = false; if (b.defense) b.paper = paper?.name; touch(); if (P.on && innerHeight > 480) setStatus(['Explaining', ...note].join('. ')); // sideways phones show the spoken text there 
@@ -412,7 +446,7 @@ $('#bCam').onclick = askSource('#bCam', '#fCam');
 $('#fCam').onchange = e => { const f = e.target.files[0]; e.target.value = ''; attachPhoto(f); };
 $('#q').addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); attachPhoto(f); } });
 async function attachPhoto(f) { if (!f) return; setStatus('Preparing photo…'); try { attach = { kind: 'photo', ...(await encodePicture(f)) }; showAttach(); setStatus('Photo ready. Add a question or send it.'); } catch (err) { setStatus('Could not use that photo: ' + err.message); } }
-function showAttach() { const v = !job && willSendView(); $('#att').hidden = !attach && !v; $('#attImg').hidden = !attach; if (attach) $('#attImg').src = 'data:image/jpeg;base64,' + attach.data; $('#attText').textContent = attach ? (attach.kind === 'area' ? 'The area you circled' : 'Your photo') : 'Your board will be sent too'; $('#q').placeholder = attach || v ? 'Ask about it' : board?.defense ? 'Answer the panel' : hasContent(board) ? 'Ask a follow-up' : 'Ask a question'; }
+function showAttach() { const v = !job && willSendView(); $('#att').hidden = !attach && !v; $('#attImg').hidden = !attach; if (attach) $('#attImg').src = 'data:image/jpeg;base64,' + attach.data; $('#attText').textContent = attach ? (attach.kind === 'area' ? 'The area you circled' : 'Your photo') : 'Your board will be sent too'; $('#q').placeholder = attach || v ? 'Ask about it' : board?.defense ? 'Answer the panel' : board?.tutor ? (innerWidth < 480 ? 'Your answer' : 'Type, say or write your answer') : hasContent(board) ? 'Ask a follow-up' : 'Ask a question'; }
 $('#attX').onclick = () => { if (attach) attach = null; else viewOff = true; showAttach(); };
 let rec = null;
 $('#bMic').onclick = async () => {
@@ -429,12 +463,12 @@ function syncUI() {
   const bz = busy(); if (bz !== wasBusy) { wasBusy = bz; swap($('#send'), bz ? STOP : SEND, bz ? 'Stop' : 'Send'); $('#send').classList.toggle('stop', bz); }
   $('#bPause').disabled = !P.on; swap($('#bPause'), P.paused ? PLAY : PAUSE, P.paused ? 'Resume' : 'Pause'); swap($('#bMute'), muted ? QUIET : SOUND, muted ? 'Unmute voice' : 'Mute voice'); $('#bMute').setAttribute('aria-pressed', muted);
   $('#bReplay').disabled = bz || !board?.steps.some(s => s.ops.length); $('#bPdf').disabled = !hasContent(board); $('#bUndo').disabled = !hist?.done.length; $('#bRedo').disabled = !hist?.undone.length; $('#bMic').setAttribute('aria-pressed', !!rec);
-  $('#firstKey').hidden = Object.keys(PROV).some(key); $('#title').textContent = board && board.title !== 'New board' ? board.title : 'Lycan'; $('#defbadge').hidden = !board?.defense; $('#syncNow').hidden = !(LS.get('cid', '') && !Drive.signedIn() && board?.dirty && hasContent(board)); showAttach();
+  $('#firstKey').hidden = Object.keys(PROV).some(key); $('#title').textContent = board && board.title !== 'New board' ? board.title : 'Lycan'; renderTurn(); $('#syncNow').hidden = !(LS.get('cid', '') && !Drive.signedIn() && board?.dirty && hasContent(board)); showAttach();
 }
 
 // ================= Saving =================
 const deleted = new Set(); let cloudJob = Promise.resolve();
-async function persist() { const b = board; if (!b || deleted.has(b.id) || !(hasContent(b) || b.saved)) return; b.saved = true; try { await Store.putBoard(whole(b)); LS.set('last', b.id); } catch (e) { setStatus('Could not save on this device: ' + (e.name === 'QuotaExceededError' ? 'storage is full' : e.message)); } }
+async function persist() { const b = board; if (!b || deleted.has(b.id) || !(hasContent(b) || b.saved || b.tutor)) return; b.saved = true; try { await Store.putBoard(whole(b)); LS.set('last', b.id); } catch (e) { setStatus('Could not save on this device: ' + (e.name === 'QuotaExceededError' ? 'storage is full' : e.message)); } }
 const saver = Store.debounced(persist, 700), cloud = Store.debounced(() => syncDrive(board), 5000);
 function touch(now) { board.updated = Date.now(); board.dirty = true; saver.call(); if (now) { saver.flush(); syncDrive(board); } else cloud.call(); }
 function syncDrive(b) {
@@ -462,7 +496,7 @@ async function renderHist(withDrive = Drive.signedIn()) {
   const el = $('#hist'); let warn = ''; try { rows = await Store.listBoards(); } catch (e) { rows = []; warn = 'Saved boards could not be read: ' + e.message; }
   if (withDrive) try { const have = new Map(rows.map(r => [r.folderId, r])); for (const d of await Drive.list()) { const l = have.get(d.folderId) || rows.find(r => r.id === d.id); if (l) { l.folderId = d.folderId; l.newer = !l.dirty && d.updated > (l.updated || 0); } else rows.push({ ...d, id: d.id || d.folderId, remote: true }); } rows.sort((a, b) => b.created - a.created); } catch (e) { warn = 'Drive: ' + e.message; }
   let last = '', h = warn ? `<small class="hint bad">${esc(warn)}</small>` : ''; if (!rows.length) h += '<small class="hint">No boards yet. They save on this device by themselves.</small>';
-  rows.forEach((b, i) => { const d = new Date(b.created), day = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); if (day !== last) { h += `<div class="day">${day}</div>`; last = day; } h += `<div class="item"><button class="t" data-open="${i}">${esc(b.title)}<small>${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${b.defense ? ', defense' : ''}${b.remote ? ', in Drive' : b.folderId && !b.dirty ? ', copied to Drive' : ''}</small></button><button class="ib" data-play="${i}" aria-label="Replay ${esc(b.title)}">${PLAY}</button><button class="ib" data-name="${i}" aria-label="Rename ${esc(b.title)}"${b.remote ? ' hidden' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></svg></button><button class="ib" data-del="${i}" aria-label="Delete ${esc(b.title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button></div>`; });
+  rows.forEach((b, i) => { const d = new Date(b.created), day = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); if (day !== last) { h += `<div class="day">${day}</div>`; last = day; } h += `<div class="item"><button class="t" data-open="${i}">${esc(b.title)}<small>${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${b.defense ? ', defense' : b.tutor ? ', tutor' : ''}${b.remote ? ', in Drive' : b.folderId && !b.dirty ? ', copied to Drive' : ''}</small></button><button class="ib" data-play="${i}" aria-label="Replay ${esc(b.title)}">${PLAY}</button><button class="ib" data-name="${i}" aria-label="Rename ${esc(b.title)}"${b.remote ? ' hidden' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></svg></button><button class="ib" data-del="${i}" aria-label="Delete ${esc(b.title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button></div>`; });
   if (LS.get('cid', '') && !Drive.signedIn()) h += '<button class="btn ghost" id="hDrive">Show boards from Google Drive</button>'; if (rows.some(r => !r.remote)) h += '<button class="btn ghost" id="hSave">Save a backup file</button>'; h += '<button class="btn ghost" id="hLoad">Restore from a backup file</button><small class="hint">A backup file holds your boards only, never your keys.</small>'; el.innerHTML = h;
 }
 $('#hist').onclick = async e => {
@@ -519,7 +553,29 @@ $('#autoModel').onclick = async () => { const k = $('#key').value.trim(), b = $(
 function applyTheme() { const t = LS.get('theme', 'dark'); theme = THEMES[t] || THEMES.dark; document.documentElement.dataset.board = t; paint(true); }
 $('#uChip').onclick = () => { $('#capIn').value = LS.get('cap', '') || ''; openSheet('sUse'); }; $('#capSave').onclick = () => { LS.set('cap', +$('#capIn').value || 0); updUsage(); closeSheets(); };
 $('#bHist').onclick = async () => { openSheet('sHist'); $('#hist').innerHTML = '<small class="hint">Loading…</small>'; await saver.flush(); renderHist(); };
-$('#bDef').onclick = async () => { const pn = LS.get('panel', []); [1, 2].forEach((k, i) => { $('#p' + k + 'n').value = pn[i]?.n || ''; $('#p' + k + 'd').value = pn[i]?.d || ''; }); $('#stopDef').hidden = !board.defense; openSheet('sDef'); const p = await getPaper(); if (p) $('#pdfName').textContent = p.name; };
+// ================= Tutor setup =================
+let draft = null; // notes being chosen
+const drawDraft = msg => { $('#noteList').innerHTML = draft.map((n, i) => `<div class="item"><div class="t">${esc(n.name)}<small>${n.text.length < 1000 ? n.text.length + ' characters' : Math.round(n.text.length / 1000) + 'k characters'}</small></div><button class="ib" data-rm="${i}" aria-label="Remove ${esc(n.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`).join(''); $('#noteMsg').textContent = msg || ''; };
+$('#noteList').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { draft.splice(b.dataset.rm, 1); drawDraft(); } };
+function openTut() { draft ||= board.tutor ? board.tutor.notes.slice() : []; const t = board.tutor || LS.get('tutor', {}); $('#tLevel').value = t.level || 'basics'; $('#tStyle').value = t.style || ''; if (board.tutor && !$('#tGoal').value) $('#tGoal').value = board.tutor.goal || ''; $('#stopTut').hidden = !board.tutor; drawDraft(); openSheet('sTut'); }
+async function addNotes(files) {
+  draft ||= []; const bad = []; drawDraft('Reading…');
+  for (const f of files) {
+    try { if (f.size > 50e6) throw new Error('too big'); let text; if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') { text = await pdfText(await f.arrayBuffer()); if (!readable({ text })) throw new Error('a scan with no readable text'); } else { if (f.size > 3e6) throw new Error('too big'); const raw = await f.text(); if (/\u0000/.test(raw.slice(0, 5000)) || (raw.match(/\uFFFD/g) || []).length > raw.length / 50) throw new Error('not a text file'); text = cleanNote(raw); } if (!text) throw new Error('empty'); draft = draft.filter(n => n.name !== f.name); draft.push({ name: f.name, text }); }
+    catch (e) { bad.push(`${f.name}: ${e.message}`); }
+  }
+  drawDraft(bad.length ? 'Not added. ' + bad.join('. ') : '');
+}
+$('#pickNotes').onclick = () => $('#fNotes').click(); $('#fNotes').onchange = async e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) await addNotes(f); };
+addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', async e => { e.preventDefault(); const f = [...(e.dataTransfer?.files || [])]; if (!f.length) return; if (f[0].type.startsWith('image/')) return attachPhoto(f[0]); if (!$('#sTut').classList.contains('open')) openTut(); await addNotes(f); });
+$('#startTut').onclick = async () => {
+  let goal = $('#tGoal').value.trim(); const notes = draft.slice(); if (goal.length > 300 || goal.split('\n').length > 3) { notes.push({ name: 'Pasted notes', text: cleanNote(goal) }); goal = ''; }
+  if (!notes.length && !goal) { $('#noteMsg').textContent = 'Add notes or type a topic first.'; $('#noteMsg').scrollIntoView({ block: 'center' }); return; } const level = $('#tLevel').value, style = $('#tStyle').value.trim().slice(0, 500); LS.set('tutor', { level, style });
+  closeSheets(); draft = null; $('#tGoal').value = ''; await useBoard({ ...blank(), title: (goal || notes[0].name.replace(/\.\w+$/, '')).slice(0, 60), tutor: { notes, goal, level, style, plan: [], ask: null, memo: '', right: 0, total: 0 } }); touch(); if (innerWidth > 1100) setPanel(true); startLesson();
+};
+$('#stopTut').onclick = () => { delete board.tutor; touch(); drawLog(); syncUI(); closeSheets(); };
+$('#bDef').onclick = () => board.defense ? openDef() : openTut(); $('#tutChip').onclick = openTut; $$('[data-seg]').forEach(b => b.onclick = () => b.dataset.seg === 'sDef' ? openDef() : openTut());
+const openDef = async () => { const pn = LS.get('panel', []); [1, 2].forEach((k, i) => { $('#p' + k + 'n').value = pn[i]?.n || ''; $('#p' + k + 'd').value = pn[i]?.d || ''; }); $('#stopDef').hidden = !board.defense; openSheet('sDef'); const p = await getPaper(); if (p) $('#pdfName').textContent = p.name; };
 $('#startDef').onclick = async () => { LS.set('panel', [1, 2].map(k => ({ n: $('#p' + k + 'n').value.trim(), d: $('#p' + k + 'd').value.trim() }))); LS.set('defense', { level: $('#strict').value }); if (!(await getPaper())) { $('#pdfName').textContent = 'Choose your paper PDF first'; return; } closeSheets(); await useBoard({ ...blank(), title: 'Mock defense', defense: true }); ask('Start my mock defense. Briefly summarize my study on the board (problem, method flow, key variables, statistical test), then ask your first panel question.'); };
 $('#stopDef').onclick = () => { board.defense = false; touch(); syncUI(); closeSheets(); };
 

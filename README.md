@@ -1,10 +1,11 @@
 # Lycan
 
-A free AI whiteboard tutor that talks while it draws, step by step. You can write on the same board, and it has a mock research-defense panel.
+A free AI whiteboard tutor that talks while it draws, step by step. It can teach you from your own Markdown notes, you can write on the same board, and it has a mock research-defense panel.
 
 **Open it:** https://therealycan-png.github.io/lycan/ (Android: Chrome menu → *Add to Home screen*. iPad: Safari Share → *Add to Home Screen*.)
 
 - Ask by typing, photo or voice (up to 1 minute, voice needs Gemini)
+- **Tutor:** add notes (`.md`, `.txt` or PDF) or type a topic. Lycan makes a plan, teaches one small idea at a time on the board, asks a question, and adapts to your answer. Open the side panel to read your notes and tap **Teach me** on any heading
 - Pen, highlighter, eraser, undo and redo. Tap the pen again for colours and thickness
 - Lasso: circle anything, then **Ask about this** or **Delete**. The picture includes your handwriting and the worksheet under it
 - Add a worksheet or photo to the board with the picture button, then write on it
@@ -31,11 +32,11 @@ Lycan needs a free Gemini API key from https://aistudio.google.com/apikey. When 
    *Authorized JavaScript origins*: `https://therealycan-png.github.io` → Create.
 5. Copy the **Client ID** (ends in `.apps.googleusercontent.com`), paste it in Lycan's Settings → **Connect Google Drive**.
 
-Boards go to a **Lycan Whiteboards** folder, one subfolder per board. Google asks you to sign in again about every hour. Deleting a board in Lycan moves its Drive copy to the Drive trash.
+Tutor notes are saved inside their board, so they are copied too. Boards go to a **Lycan Whiteboards** folder, one subfolder per board. Google asks you to sign in again about every hour. Deleting a board in Lycan moves its Drive copy to the Drive trash.
 
 ## For developers
 
-Static site, no build step. `js/main.js` joins the parts: `ai.js` (providers, retries, streaming), `lesson.js` (reads the answer as it arrives), `board.js` and `ink.js` (drawing), `snapshot.js` (pictures), `store.js` and `drive.js` (saving).
+Static site, no build step. `js/main.js` joins the parts: `ai.js` (providers, retries, streaming), `lesson.js` (reads the answer as it arrives), `tutor.js` (tutoring rules, plan and score), `notes.js` (Markdown), `board.js` and `ink.js` (drawing), `snapshot.js` (pictures), `store.js` and `drive.js` (saving).
 
 ```bash
 npm test

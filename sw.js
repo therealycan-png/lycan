@@ -1,8 +1,8 @@
 // App files only. Boards, papers and keys are never stored here.
 // Files are served from one complete saved version, so a slow connection can never mix two versions.
 // A changed VERSION installs the next one in the background. `npm run stamp` updates it.
-const VERSION = '4fa2fb3e02', C = 'lycan-v10-' + VERSION;
-const F = ['./', 'index.html', 'app.css', 'manifest.json', 'icon.svg', 'icon-512.png', 'js/main.js', 'js/ai.js', 'js/lesson.js', 'js/board.js', 'js/ink.js', 'js/store.js', 'js/drive.js', 'js/snapshot.js', 'js/snapshot-core.js', 'js/encode-worker.js',
+const VERSION = 'adcd4d2cfa', C = 'lycan-v10-' + VERSION;
+const F = ['./', 'index.html', 'app.css', 'manifest.json', 'icon.svg', 'icon-512.png', 'js/main.js', 'js/ai.js', 'js/lesson.js', 'js/notes.js', 'js/tutor.js', 'js/board.js', 'js/ink.js', 'js/store.js', 'js/drive.js', 'js/snapshot.js', 'js/snapshot-core.js', 'js/encode-worker.js',
   'fonts/caveat-latin-500-normal.woff2', 'fonts/caveat-latin-700-normal.woff2', 'fonts/inter-latin-400-normal.woff2', 'fonts/inter-latin-600-normal.woff2'];
 const LATER = ['jspdf.umd.min.js', 'pdf.min.js', 'pdf.worker.min.js']; // big, only needed for PDFs
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(F.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });

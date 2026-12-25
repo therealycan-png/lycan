@@ -22,7 +22,7 @@
   <button class="chip" id="uChip" title="AI usage">0 used today</button>
   <button class="ib" id="bNew" aria-label="New board" title="New board"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
   <button class="ib" id="bHist" aria-label="Saved boards" title="Saved boards"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 2h8v10H4z"/></svg></button>
-  <button class="ib" id="bDef" aria-label="Defense mode" title="Defense mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c3 2.5 9 2.5 12 0v-4.5"/></svg></button>
+  <button class="ib" id="bDef" aria-label="Tutor and defense" title="Tutor and defense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c3 2.5 9 2.5 12 0v-4.5"/></svg></button>
   <button class="ib" id="bSet" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
   <button class="ib" id="bPanel" aria-label="Explanation panel" title="Explanation panel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M15 5v14"/></svg></button>
 </header>
@@ -34,6 +34,7 @@
     <p>Ask a question, or write on the board and ask about it.</p>
     <div class="chips"><button class="btn small" id="firstKey" hidden>Add your free AI key</button></div>
     <div class="chips">
+      <button class="chip lead" id="tutChip">Tutor me with my notes</button>
       <button class="chip" data-q="Explain how a t-test works">How does a t-test work?</button>
       <button class="chip" data-q="Draw and explain photosynthesis step by step">Photosynthesis</button>
       <button class="chip" data-q="Solve 2x^2 - 8x + 6 = 0 step by step">Solve a quadratic</button>
@@ -56,11 +57,14 @@
   <div id="cap" hidden></div>
 </div>
 <aside id="panel" aria-label="Explanation">
-  <div class="phead"><strong>Explanation</strong><button class="ib" id="bPanelX" aria-label="Close panel" title="Close panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="phead"><strong id="ptitle">Explanation</strong><div class="seg" id="tabs" hidden><button data-tab="log" aria-pressed="true">Lesson</button><button data-tab="notes" aria-pressed="false">My notes</button></div><button class="ib" id="bPanelX" aria-label="Close panel" title="Close panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="plan" hidden></div>
   <div id="log" aria-live="polite"></div>
+  <div id="notes" hidden></div>
 </aside>
 </main>
 <div id="notice" role="alert" hidden><div id="nText"></div><details id="nMore"><summary>Details</summary><div id="nDetail"></div></details><div class="nbtns"><button class="btn small" id="nRetry">Try again</button><button class="btn small ghost" id="nSet">Settings</button><button class="btn small ghost" id="nClose">Dismiss</button></div></div>
+<section id="turn" aria-label="Your turn" hidden><div id="turnQ"></div><div id="choices"></div><div id="quick"></div></section>
 <footer id="bar">
   <div id="ctrl">
     <button class="ib" id="bPause" aria-label="Pause or resume" title="Pause or resume" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
@@ -81,6 +85,7 @@
 <input type="file" id="fCam" accept="image/*" hidden>
 <input type="file" id="fImg" accept="image/*" hidden>
 <div id="picpop" role="group" aria-label="Where is the picture?" hidden><button id="pCam">Take a photo</button><button id="pPick">Choose a picture</button></div>
+<input type="file" id="fNotes" multiple hidden>
 <input type="file" id="fBack" accept=".json,application/json" hidden>
 <input type="file" id="fPdf" accept="application/pdf" hidden>
 
@@ -112,8 +117,23 @@
   <button class="btn" id="saveSet">Save</button>
 </div></div>
 
+<div class="sheet" id="sTut" role="dialog" aria-modal="true" aria-label="Tutor"><div>
+  <div class="shead"><div class="seg"><button data-seg="sTut" aria-pressed="true">Tutor</button><button data-seg="sDef" aria-pressed="false">Defense</button></div><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <small class="hint">Lycan teaches your notes one small step at a time. It draws on the board, asks you a question, waits for your answer, then adjusts.</small>
+  <button class="btn ghost" id="pickNotes">Add notes (.md, .txt or PDF)</button>
+  <div id="noteList"></div><small class="hint" id="noteMsg" role="status"></small>
+  <label for="tGoal">Topic, or paste notes here</label>
+  <textarea id="tGoal" rows="3" placeholder="Optional if you added files, e.g. only the methods section"></textarea>
+  <label for="tLevel">Where are you now?</label>
+  <select id="tLevel"><option value="new">This is new to me</option><option value="basics">I know the basics</option><option value="test">I am reviewing for a test</option></select>
+  <label for="tStyle">How should it teach you? (optional)</label>
+  <input id="tStyle" placeholder="e.g. simple words, lots of drawings, real-life examples">
+  <button class="btn" id="startTut">Start tutoring</button>
+  <button class="btn ghost" id="stopTut">Turn off tutor on this board</button>
+</div></div>
+
 <div class="sheet" id="sDef" role="dialog" aria-modal="true" aria-label="Defense mode"><div>
-  <div class="shead"><h3>Defense mode</h3><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="shead"><div class="seg"><button data-seg="sTut" aria-pressed="false">Tutor</button><button data-seg="sDef" aria-pressed="true">Defense</button></div><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <small class="hint">Upload your paper (PDF, up to 50 MB). Lycan becomes a strict research panelist: it asks hard questions, draws its critiques of your methods, variables and statistics, and pushes back on your answers. Answer by typing or by voice.</small>
   <div id="pdfName" class="day"></div>
   <button class="btn ghost" id="pickPdf">Choose paper PDF</button>
