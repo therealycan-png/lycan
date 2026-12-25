@@ -49,7 +49,7 @@ export function mathText(input) {
   s = s.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`+/g, '');
   for (let i = 0; i < 4; i++) s = s.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, a, b) => `${/^\w+$/.test(a) ? a : `(${a})`}/${/^\w+$/.test(b) ? b : `(${b})`}`).replace(/\\sqrt\s*\{([^{}]*)\}/g, (_, a) => /^\w+$/.test(a) ? '√' + a : `√(${a})`).replace(/\\(?:text|mathrm|mathbf|boxed|bar|hat|vec)\s*\{([^{}]*)\}/g, '$1');
   s = s.replace(/\\(?:left|right)(?![a-z])/g, '').replace(/\\([A-Za-z]+)/g, (m, w) => GREEK[w] ?? w).replace(/\\[,;:! ]/g, ' ').replace(/\\([%&#_{}$])/g, '$1');
-  s = s.replace(/\^\{([^{}]*)\}|\^([\dn+-])/g, (m, a, b) => conv(a ?? b, SUP) ?? `^(${a ?? b})`).replace(/_\{([^{}]*)\}|(?<=[A-Za-zα-ω])_(\d)/g, (m, a, b) => conv(a ?? b, SUB) ?? `_${a ?? b}`);
+  s = s.replace(/\^\{([^{}]*)\}|\^([\dn+-])/g, (m, a, b) => conv(a ?? b, SUP) ?? `^(${a ?? b})`).replace(/_\{([^{}]*)\}/g, (m, a) => conv(a, SUB) ?? `_${a}`).replace(/([A-Za-zα-ω])_(\d)/g, (m, a, b) => a + SUB[b]);
   return s;
 }
 

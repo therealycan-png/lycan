@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob:; worker-src 'self' blob:; frame-src https://accounts.google.com; connect-src 'self' https://generativelanguage.googleapis.com https://www.googleapis.com https://accounts.google.com https://api.groq.com https://openrouter.ai https://api.cerebras.ai; object-src 'none'; base-uri 'none'">
 <title>Lycan</title>
 <meta name="theme-color" content="#141516">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -31,6 +32,7 @@
   <div id="empty">
     <h2>What are we working on?</h2>
     <p>Ask a question, or write on the board and ask about it.</p>
+    <div class="chips"><button class="btn small" id="firstKey" hidden>Add your free AI key</button></div>
     <div class="chips">
       <button class="chip" data-q="Explain how a t-test works">How does a t-test work?</button>
       <button class="chip" data-q="Draw and explain photosynthesis step by step">Photosynthesis</button>
@@ -50,7 +52,7 @@
   </div>
   <div id="inkpop" hidden><div id="swatches"></div><div id="widths"></div></div>
   <button id="follow" hidden>Follow</button>
-  <button id="askArea" hidden>Ask about this</button>
+  <div id="selbar" hidden><button id="askArea">Ask about this</button><button id="delArea">Delete</button></div>
   <div id="cap" hidden></div>
 </div>
 <aside id="panel" aria-label="Explanation">
@@ -76,49 +78,52 @@
   </div>
 </footer>
 </div>
-<input type="file" id="fCam" accept="image/*" capture="environment" hidden>
+<input type="file" id="fCam" accept="image/*" hidden>
 <input type="file" id="fImg" accept="image/*" hidden>
+<div id="picpop" role="group" aria-label="Where is the picture?" hidden><button id="pCam">Take a photo</button><button id="pPick">Choose a picture</button></div>
+<input type="file" id="fBack" accept=".json,application/json" hidden>
 <input type="file" id="fPdf" accept="application/pdf" hidden>
 
 <div class="sheet" id="sSet" role="dialog" aria-modal="true" aria-label="Settings"><div>
   <div class="shead"><h3>Settings</h3><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <label>Gemini API key (free)</label>
+  <label for="key">Gemini API key (free)</label>
   <input id="key" type="password" placeholder="Paste your key">
   <small class="hint">Get one free at <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> → "Create API key". It is saved only on this device.</small>
-  <label>Backup AI providers (free) — used automatically when Gemini runs out</label>
+  <label for="k_groq">Backup AIs (free), used when Gemini runs out</label>
   <input id="k_groq" type="password" placeholder="Groq key (console.groq.com/keys)">
-  <input id="k_openrouter" type="password" placeholder="OpenRouter key (openrouter.ai/keys)" class="gap">
-  <input id="k_cerebras" type="password" placeholder="Cerebras key (cloud.cerebras.ai)" class="gap">
-  <small class="hint">Order: Gemini, Groq, OpenRouter, Cerebras. On OpenRouter, Lycan only uses models marked free. Backups read your paper as text. Photos can go to OpenRouter; voice needs Gemini.</small>
-  <label>Double-check answers before showing</label>
+  <input id="k_openrouter" aria-label="OpenRouter key" type="password" placeholder="OpenRouter key (openrouter.ai/keys)" class="gap">
+  <input id="k_cerebras" aria-label="Cerebras key" type="password" placeholder="Cerebras key (cloud.cerebras.ai)" class="gap">
+  <small class="hint">Order: Gemini, Gemini Lite (same key, its own free limit), Groq, OpenRouter, Cerebras. On OpenRouter, Lycan only uses models marked free. Backups read your paper as text. Photos can go to OpenRouter; voice needs Gemini.</small>
+  <button class="btn ghost" id="testKeys">Test my keys</button><small class="hint" id="keyState" role="status"></small>
+  <label for="verify">Double-check answers before showing</label>
   <select id="verify"><option value="0">Off (uses fewer requests)</option><option value="1">Check once</option><option value="2">Check up to 2 rounds</option><option value="3">Check up to 3 rounds</option></select>
   <small class="hint">The AI re-solves the problem and fixes mistakes before drawing. Each round uses 1 extra request. With this off, drawing starts while the answer is still arriving.</small>
-  <label>Google Drive copy (optional)</label>
+  <label for="cid">Google Drive copy (optional)</label>
   <input id="cid" placeholder="Paste your Google OAuth Client ID (…apps.googleusercontent.com)">
   <small class="hint" id="gState"></small>
   <button class="btn ghost" id="gConnect">Connect Google Drive</button>
-  <small class="hint">Boards always save on this device. With Drive connected they are also copied to a “Lycan Whiteboards” folder. Setup steps are in the app's README.</small>
-  <label>Model</label>
+  <small class="hint">Boards always save on this device. With Drive connected they are also copied to a “Lycan Whiteboards” folder. <a href="https://github.com/therealycan-png/lycan#google-drive-copy-optional-free" target="_blank" rel="noopener">Setup steps</a></small>
+  <label for="model">Model</label>
   <input id="model" list="models" placeholder="gemini-3.8-flash"><datalist id="models"><option>gemini-3.8-flash</option><option>gemini-3.8-flash-lite</option><option>gemini-3.8-pro</option></datalist><small class="hint">Leave as is: if Google retires a model, Lycan finds a working one automatically.</small><button class="btn ghost" id="autoModel">Find best model for my key</button>
-  <label>Board colour</label><select id="theme"><option value="dark">Dark</option><option value="paper">Paper</option></select>
-  <label>Drawing with a finger</label><select id="finger"><option value="auto">On, until you use a stylus</option><option value="always">Always on</option><option value="never">Off (stylus only)</option></select>
-  <label>Voice</label><select id="voice"></select>
-  <label>Speech speed</label><input id="rate" type="range" min="0.7" max="1.5" step="0.1" value="1">
+  <label for="theme">Board colour</label><select id="theme"><option value="dark">Dark</option><option value="paper">Paper</option></select>
+  <label for="finger">Drawing with a finger</label><select id="finger"><option value="auto">On, until you use a stylus</option><option value="always">Always on</option><option value="never">Off (stylus only)</option></select>
+  <label for="voice">Voice</label><select id="voice"></select>
+  <label for="rate">Speech speed</label><input id="rate" type="range" min="0.7" max="1.5" step="0.1" value="1">
   <button class="btn" id="saveSet">Save</button>
 </div></div>
 
 <div class="sheet" id="sDef" role="dialog" aria-modal="true" aria-label="Defense mode"><div>
   <div class="shead"><h3>Defense mode</h3><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <small class="hint">Upload your paper (PDF, up to 50 MB). Lycan becomes a strict research panelist: it asks hard questions, draws its critiques of your methods, variables and statistics, and pushes back on your answers. Answer by typing or 🎤.</small>
+  <small class="hint">Upload your paper (PDF, up to 50 MB). Lycan becomes a strict research panelist: it asks hard questions, draws its critiques of your methods, variables and statistics, and pushes back on your answers. Answer by typing or by voice.</small>
   <div id="pdfName" class="day"></div>
   <button class="btn ghost" id="pickPdf">Choose paper PDF</button>
-  <label>Panel strictness</label>
+  <label for="strict">Panel strictness</label>
   <select id="strict"><option>Supportive adviser</option><option selected>Strict panelist</option><option>Brutal external examiner</option></select>
-  <label>Your panelists (optional) — describe them from what you know</label>
+  <label for="p1n">Your panelists (optional). Describe them from what you know</label>
   <input id="p1n" placeholder="Panelist 1 name">
-  <input id="p1d" placeholder="Field & style, e.g. chemistry teacher, asks about data validity, strict on APA" class="gap">
-  <input id="p2n" placeholder="Panelist 2 name" class="gap">
-  <input id="p2d" placeholder="Field & style, e.g. engineering, focuses on prototype design and costs" class="gap">
+  <input id="p1d" aria-label="Field and style" placeholder="Field and style, e.g. chemistry teacher, asks about data validity, strict on APA" class="gap">
+  <input id="p2n" aria-label="Panelist 2 name" placeholder="Panelist 2 name" class="gap">
+  <input id="p2d" aria-label="Field and style" placeholder="Field and style, e.g. engineering, focuses on prototype design and costs" class="gap">
   <small class="hint">Lycan takes turns asking as each panelist, using only what you write here.</small>
   <button class="btn" id="startDef">Start mock defense</button>
   <button class="btn ghost" id="stopDef">Turn off defense mode</button>
@@ -127,7 +132,7 @@
 <div class="sheet" id="sUse" role="dialog" aria-modal="true" aria-label="AI usage"><div>
   <div class="shead"><h3>AI usage</h3><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div id="uBody"></div>
-  <label>My daily request limit (optional)</label>
+  <label for="capIn">My daily request limit (optional)</label>
   <input id="capIn" type="number" min="0" placeholder="Leave blank to learn it automatically">
   <small class="hint">Your exact free limit is on <a href="https://aistudio.google.com/usage" target="_blank">aistudio.google.com/usage</a> (Rate limits). Type the requests-per-day number for your model here.</small>
   <button class="btn" id="capSave">Save</button>

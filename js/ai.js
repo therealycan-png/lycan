@@ -8,7 +8,7 @@ export class AIError extends Error {
 export const TRANSIENT = new Set(['rate', 'server', 'network', 'timeout', 'unreadable']);
 export const LIMITS = {
   attempts: 3, firstByteMs: 90000, idleMs: 45000, totalMs: 300000, maxRetryWaitMs: 20000,
-  bodyBytes: { gemini: 19e6, groq: 3.8e6, openrouter: 12e6, cerebras: 3.8e6 },
+  bodyBytes: { gemini: 19e6, lite: 19e6, groq: 3.8e6, openrouter: 12e6, cerebras: 3.8e6 },
 };
 
 const scrub = s => String(s || '').replace(/AIza[\w-]{10,}|sk-[\w-]{10,}|gsk_\w{10,}|csk-\w{10,}/g, '[key]');
@@ -154,6 +154,8 @@ export async function callOnce({ id, label, kind, req, signal, onText = () => {}
 export async function runChain({ providers, accept, signal, onText, onRestart = () => {}, started = () => false, onStatus = () => {}, onLog = () => {}, onCooldown = () => {}, online = () => true, fetchFn, random, sleepFn = sleep, limits = LIMITS }) {
   const errors = [];
   for (const p of providers) {
+    // Same key and host as an earlier one: skip it when that problem would simply repeat.
+    if (p.shares && errors.some(e => e.from === p.shares && ['auth', 'bad_request', 'too_large', 'network'].includes(e.kind))) continue;
     let repicked = false;
     for (let attempt = 1; attempt <= limits.attempts; attempt++) {
       if (signal?.aborted) throw new AIError('cancelled', 'Cancelled');
@@ -171,7 +173,7 @@ export async function runChain({ providers, accept, signal, onText, onRestart = 
         if (!e.logged) onLog({ id: p.id, attempt, kind: e.kind, status: e.status, kb: e.kb, ttft: e.ttft, ms: e.ms, body: e.body, sent: e.sent });
         if (e.kind === 'cancelled') throw e;
         if (started()) { e.partial = true; throw e; }
-        e.provider ||= p.label; errors.push(e);
+        e.provider ||= p.label; e.from = p.id; errors.push(e);
         if (e.kind === 'model_gone' && p.repick && !repicked) { repicked = true; if (await p.repick()) { attempt--; continue; } }
         if (e.kind === 'quota_day' || e.kind === 'no_free') { onCooldown(p, e); break; }
         if (!TRANSIENT.has(e.kind) || attempt === limits.attempts) { if (e.kind === 'rate') onCooldown(p, e); break; }
@@ -196,7 +198,7 @@ export function nextPacificMidnight(now = Date.now()) {
 }
 export function cooldownUntil(id, err, now = Date.now()) {
   if (err.kind === 'rate') return now + Math.max(err.retryAfter || 0, 60000);
-  if (id === 'gemini') return nextPacificMidnight(now);
+  if (id === 'gemini' || id === 'lite') return nextPacificMidnight(now);
   if (err.retryAfter) return now + err.retryAfter;
   if (id === 'openrouter') return new Date(now).setUTCHours(24, 0, 0, 0);
   return now + 3600e3;
@@ -214,10 +216,11 @@ export function rankOpenRouter(models, needImage) {
   const ids = ok.sort((a, b) => rank(a) - rank(b) || (b.context_length || 0) - (a.context_length || 0)).map(m => m.id);
   return ids.length ? ids : pref;
 }
-export function pickGemini(models) {
+export function pickGemini(models, lite = false) {
   const ok = (models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace('models/', ''));
   const ver = n => parseFloat((n.match(/gemini-([\d.]+)/) || [0, 0])[1]);
-  return ok.filter(n => /^gemini-[\d.]+-flash$/.test(n)).sort((a, b) => ver(b) - ver(a))[0] || ok.find(n => n === 'gemini-flash-latest') || null;
+  const want = lite ? /^gemini-[\d.]+-flash-lite$/ : /^gemini-[\d.]+-flash$/;
+  return ok.filter(n => want.test(n)).sort((a, b) => ver(b) - ver(a))[0] || ok.find(n => n === (lite ? 'gemini-flash-lite-latest' : 'gemini-flash-latest')) || null;
 }
 export function pickOpenAI(ids) {
   const ok = (ids || []).filter(i => !/whisper|tts|guard|embed|orpheus|safeguard/i.test(i));

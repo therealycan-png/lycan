@@ -5,7 +5,9 @@ export const THEMES = {
   dark: { bg: '#1b1c1e', white: '#f3f1ea', yellow: '#f2c14e', blue: '#7cc4f0', red: '#f08070', green: '#8fd694', pink: '#f5a3c7', orange: '#f5a35c', rule: '#44464a' },
   paper: { bg: '#fbfaf6', white: '#1e2022', yellow: '#946200', blue: '#1b5fa8', red: '#c23a2b', green: '#23733a', pink: '#a83672', orange: '#a8500f', rule: '#cfccc2' },
 };
-export const colour = (c, t) => c === '#2e4d3f' ? t.rule : t[c] || (/^(#[0-9a-f]{3,8}|[a-z]+)$/i.test(c || '') && c !== 'bg' ? c : t.white);
+const ALIAS = { black: 'white', purple: 'pink', violet: 'pink', cyan: 'blue', teal: 'green', gold: 'yellow', brown: 'orange', '#2e4d3f': 'rule' };
+/** Only theme colours, so nothing the AI picks can vanish into the board. */
+export const colour = (c, t) => { const k = String(c || '').toLowerCase(), n = ALIAS[k] || k; return n !== 'bg' && Object.hasOwn(t, n) ? t[n] : t.white; };
 const lines = o => (o.text || '').split('\n');
 export function opBox(o) {
   const p = 8;

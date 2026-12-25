@@ -6,7 +6,7 @@ A free AI whiteboard tutor that talks while it draws, step by step. You can writ
 
 - Ask by typing, photo or voice (up to 1 minute, voice needs Gemini)
 - Pen, highlighter, eraser, undo and redo. Tap the pen again for colours and thickness
-- Lasso: circle anything, then **Ask about this**. The picture includes your handwriting and the worksheet under it
+- Lasso: circle anything, then **Ask about this** or **Delete**. The picture includes your handwriting and the worksheet under it
 - Add a worksheet or photo to the board with the picture button, then write on it
 - With a stylus, your finger and palm only move the board. Change this in Settings
 - Defense mode: upload your paper as a PDF and answer a practice panel
@@ -14,11 +14,11 @@ A free AI whiteboard tutor that talks while it draws, step by step. You can writ
 
 ## Saving
 
-Boards save on your device by themselves, also offline. Clearing Chrome's site data for this page deletes them, so set up the Google Drive copy below if they matter.
+Boards save on your device by themselves, also offline. Clearing Chrome's site data for this page deletes them. To be safe, open **Saved boards → Save a backup file** now and then, or set up the Google Drive copy below. Restoring a backup never replaces a newer board.
 
 ## AI keys
 
-Lycan needs a free Gemini API key from https://aistudio.google.com/apikey. Optional backups: Groq, OpenRouter, Cerebras. On OpenRouter, Lycan only picks models marked free.
+Lycan needs a free Gemini API key from https://aistudio.google.com/apikey. When its free limit runs out, Lycan tries Gemini Lite on the same key, because Google counts each model separately. Optional backups: Groq, OpenRouter, Cerebras. On OpenRouter, Lycan only picks models marked free.
 
 **No key is in this repository.** Each person pastes their own key in Settings. It stays in that browser and is sent only to that AI provider. Anyone who can unlock your device and open the app could read it, so use free keys with no billing attached, and never paste a key in a chat or an issue.
 
@@ -43,6 +43,12 @@ npm test
 
 ```bash
 npm run test:browser
+```
+
+After changing any app file, run this so installed copies notice the update:
+
+```bash
+npm run stamp
 ```
 
 The browser tests need Playwright and use simulated AI providers, so they cost nothing.

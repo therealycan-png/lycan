@@ -32,7 +32,7 @@ export async function save(b) {
   return { folderId: b.folderId, fileId: b.fileId };
 }
 export async function list() {
-  const j = await api(`${API}/files?q=${q(`'${await root()}' in parents and mimeType='${FOLDER}' and trashed=false`)}&fields=files(id,name,appProperties,createdTime)&pageSize=200&orderBy=createdTime desc`);
+  const j = await api(`${API}/files?q=${q(`'${await root()}' in parents and mimeType='${FOLDER}' and trashed=false`)}&fields=files(id,name,appProperties,createdTime)&pageSize=1000&orderBy=createdTime desc`);
   return j.files.map(f => { const a = f.appProperties || {}; return { folderId: f.id, id: a.boardId, title: a.title || f.name, created: +a.created || Date.parse(f.createdTime), updated: +a.updated || 0, defense: !!a.defense }; });
 }
 export async function load(folderId) {
